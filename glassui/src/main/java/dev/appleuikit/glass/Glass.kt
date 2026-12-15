@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.IntSize
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.abs
+import kotlin.math.tanh
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
@@ -99,11 +100,11 @@ private fun Modifier.observeLiquidTouch(motion: LiquidMotion): Modifier =
         }
     }
 
-@Composable private fun Modifier.liquidGlow(motion: LiquidMotion, progress: Float, dark: Boolean, center: Offset? = null): Modifier {
+@Composable private fun Modifier.liquidGlow(motion: LiquidMotion, progress: Float, dark: Boolean, center: Offset? = null, intensity: Float = 1f): Modifier {
     return drawWithContent {
         if (progress > .001f && size.minDimension > 0f) {
-            val p = (center ?: motion.point).let { Offset(it.x.coerceIn(0f,size.width),it.y.coerceIn(0f,size.height)) }
-            val a = progress.coerceIn(0f,1f)
+            val p = (if(center == Offset.Unspecified) size.center else center ?: motion.point).let { Offset(it.x.coerceIn(0f,size.width),it.y.coerceIn(0f,size.height)) }
+            val a = progress.coerceIn(0f,1f)*intensity.coerceIn(0f,1f)
             val color = if (dark) Color.White else Color(0xFFF9FCFF)
             drawRect(Brush.radialGradient(listOf(color.copy(alpha=.65f*a),color.copy(alpha=.21f*a),Color.Transparent),
                 center=p, radius=(size.minDimension*1.35f).coerceAtLeast(1f)))
@@ -123,25 +124,50 @@ private fun Modifier.observeLiquidTouch(motion: LiquidMotion): Modifier =
     return v.coerceIn(-1f,1f)
 }
 
+// The opposite edge is an elastic anchor. Stretch is bounded, continuous,
+// and driven by displacement rather than by a translation of the control.
 @Composable fun GlassButton(text: String, backdrop: LayerBackdrop, theme: GlassTheme, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val motion=rememberLiquidMotion()
     val progress=pressProgress(motion)
-    val dx by animateFloatAsState(if(motion.pressed)motion.delta.x*.22f else 0f,spring(.58f,320f),label="button x")
-    val dy by animateFloatAsState(if(motion.pressed)motion.delta.y*.22f else 0f,spring(.58f,320f),label="button y")
-    val stretch=elasticVelocity(motion)
-    val liveTheme=theme.copy(depth=theme.depth*(1f+.24f*progress),blur=theme.blur*(1f-.28f*progress))
+    val dx by animateFloatAsState(if(motion.pressed)motion.delta.x else 0f,spring(.75f,340f),label="stretch x")
+    val dy by animateFloatAsState(if(motion.pressed)motion.delta.y else 0f,spring(.75f,340f),label="stretch y")
+    val liveTheme=theme.copy(depth=theme.depth*(1f+.15f*progress),blur=theme.blur*(1f-.22f*progress))
     Box(modifier.observeLiquidTouch(motion)
         .graphicsLayer {
-            translationX=dx.coerceIn(-12.dp.toPx(),12.dp.toPx())
-            translationY=dy.coerceIn(-9.dp.toPx(),9.dp.toPx())
-            scaleX=1f+.09f*progress+.055f*abs(stretch)
-            scaleY=1f+.10f*progress-.045f*abs(stretch)
+            val ux=tanh(dx / (size.width*.42f).coerceAtLeast(1f))
+            val uy=tanh(dy / (size.height*.85f).coerceAtLeast(1f))
+            // A gentle expansion at rest; a directional stretch around the opposite edge.
+            // There is deliberately no translationX or translationY.
+            transformOrigin=TransformOrigin(.5f-.46f*ux,.5f-.46f*uy)
+            val expansion=4.dp.toPx()/size.height.coerceAtLeast(1f)*progress
+            scaleX=1f+expansion+.18f*abs(ux)*progress-.025f*abs(uy)*progress
+            scaleY=1f+expansion+.20f*abs(uy)*progress-.025f*abs(ux)*progress
         }
         .glassSurface(backdrop,liveTheme).clip(CircleShape).liquidGlow(motion,progress,theme.dark)
         .clickable(interactionSource=remember { MutableInteractionSource() },indication=null,role=Role.Button,onClick=onClick)
         .heightIn(min=48.dp).padding(horizontal=19.dp,vertical=10.dp),contentAlignment=Alignment.Center) {
         Text(text,color=theme.text,fontSize=16.sp)
     }
+}
+
+// Separate optics for a control thumb. The white resting surface fades out
+// while an enlarged refracting capsule emerges from the recorded track.
+@Composable private fun Modifier.liquidThumb(track: LayerBackdrop, theme: GlassTheme, progress: Float, slider: Boolean): Modifier {
+    val p=progress.coerceIn(0f,1f)
+    if(!theme.enabled || Build.VERSION.SDK_INT < 33) return clip(CircleShape).background(Color.White)
+    return drawBackdrop(
+        backdrop=track,
+        shape={CircleShape},
+        effects={
+            val b=7f*(1f-p)+theme.blur*.28f*p
+            if(b>.05f) blur(b.dp.toPx())
+            if(p>.001f && theme.depth>0f) {
+                val strength=(theme.depth/22f).coerceIn(0f,1.3f)
+                lens(((if(slider)8f else 5f)*p).dp.toPx(),((if(slider)14f else 10f)*strength*p).dp.toPx())
+            }
+        },
+        onDrawSurface={drawRect(Color.White.copy(alpha=(1f-p*.94f).coerceIn(0f,1f)))}
+    )
 }
 
 @Composable fun GlassCard(theme: GlassTheme, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
@@ -152,22 +178,38 @@ private fun Modifier.observeLiquidTouch(motion: LiquidMotion): Modifier =
     val motion=rememberLiquidMotion()
     val progress=pressProgress(motion)
     val velocity=elasticVelocity(motion)
-    val x by animateDpAsState(if(checked)23.dp else 3.dp,spring(.62f,320f),label="switch")
-    val track by animateColorAsState(if(checked)Color(0xFF34C759) else theme.muted.copy(alpha=.35f),spring(.8f,400f),label="track")
-    // Record ONLY the switch track. The optical thumb is a sibling, never part of its own source.
+    val currentChecked by rememberUpdatedState(checked)
+    val callback by rememberUpdatedState(onChange)
+    var dragged by remember { mutableStateOf<Float?>(null) }
+    val fraction by animateFloatAsState(dragged ?: if(checked)1f else 0f,spring(.78f,520f),label="switch position")
+    val f=fraction.coerceIn(0f,1f)
+    val trackColor=lerp(theme.muted.copy(alpha=.35f),Color(0xFF34C759),f)
     val trackBackdrop=rememberLayerBackdrop()
-    Box(Modifier.size(54.dp,44.dp).observeLiquidTouch(motion)
+    Box(Modifier.size(64.dp,48.dp).observeLiquidTouch(motion)
+        .pointerInput(Unit) {
+            detectHorizontalDragGestures(
+                onDragStart={dragged=if(currentChecked)1f else 0f},
+                onDragCancel={dragged=null},
+                onDragEnd={val target=dragged; if(target!=null)callback(target>=.5f);dragged=null}
+            ){change,amount->
+                change.consume()
+                dragged=((dragged ?: if(currentChecked)1f else 0f)+amount/20.dp.toPx()).coerceIn(0f,1f)
+            }
+        }
         .semantics{role=Role.Switch;stateDescription=if(checked)"Включено" else "Выключено"}
-        .clickable(interactionSource=remember{MutableInteractionSource()},indication=null){onChange(!checked)},
+        .clickable(interactionSource=remember{MutableInteractionSource()},indication=null){callback(!currentChecked)},
         contentAlignment=Alignment.CenterStart) {
-        Box(Modifier.size(54.dp,32.dp).layerBackdrop(trackBackdrop).clip(CircleShape).background(track))
-        Box(Modifier.offset(x=x).size(28.dp).graphicsLayer {
-            translationX=(motion.delta.x*.08f*progress).coerceIn(-3.dp.toPx(),3.dp.toPx())
-            scaleX=1f+.28f*progress+.10f*abs(velocity)
-            scaleY=1f+.08f*progress-.06f*abs(velocity)
-        }.glassSurface(trackBackdrop,theme.copy(depth=theme.depth*(1f+.35f*progress),blur=theme.blur*(1f-.5f*progress)))
-            .clip(CircleShape).background(Color.White.copy(alpha=if(theme.enabled).34f else .9f))
-            .liquidGlow(motion,progress,theme.dark,Offset(14.dp.value,14.dp.value)))
+        // The entire recorded rectangle includes the card color and the track;
+        // the lens is a sibling, avoiding recursive backdrop rendering.
+        Box(Modifier.fillMaxSize().layerBackdrop(trackBackdrop).background(theme.card),contentAlignment=Alignment.Center){
+            Box(Modifier.size(64.dp,28.dp).clip(CircleShape).background(trackColor))
+        }
+        Box(Modifier.offset(x=2.dp+20.dp*f).size(40.dp,24.dp).graphicsLayer {
+            val stretch=abs(velocity)*progress
+            scaleX=(1f+.46f*progress)*(1f+.20f*stretch)
+            scaleY=(1f+.46f*progress)*(1f-.14f*stretch)
+        }.liquidThumb(trackBackdrop,theme,progress,false)
+            .clip(CircleShape).liquidGlow(motion,progress,theme.dark,Offset.Unspecified,.20f))
     }
 }
 
@@ -176,12 +218,12 @@ private fun Modifier.observeLiquidTouch(motion: LiquidMotion): Modifier =
     val motion=rememberLiquidMotion()
     val progress=pressProgress(motion)
     val velocity=elasticVelocity(motion)
-    val position by animateFloatAsState(value.coerceIn(0f,1f),spring(.88f,850f),label="slider position")
+    val position by animateFloatAsState(value.coerceIn(0f,1f),spring(.84f,680f),label="slider position")
     val trackBackdrop=rememberLayerBackdrop()
     BoxWithConstraints(Modifier.fillMaxWidth().height(54.dp).observeLiquidTouch(motion)
         .semantics{progressBarRangeInfo=ProgressBarRangeInfo(value,0f..1f);setProgress{currentChange(it.coerceIn(0f,1f));true}}
         .pointerInput(Unit){awaitEachGesture{
-            val down=awaitFirstDown(); val inset=17.dp.toPx();val width=(size.width-2*inset).coerceAtLeast(1f)
+            val down=awaitFirstDown(); val inset=20.dp.toPx();val width=(size.width-2*inset).coerceAtLeast(1f)
             fun update(x:Float){currentChange(((x-inset)/width).coerceIn(0f,1f))}
             update(down.position.x);down.consume()
             while(true){val event=awaitPointerEvent();val change=event.changes.firstOrNull{it.id==down.id}?:break
@@ -189,20 +231,19 @@ private fun Modifier.observeLiquidTouch(motion: LiquidMotion): Modifier =
                 update(change.position.x);change.consume()
             }
         }},contentAlignment=Alignment.CenterStart) {
-        val trackWidth=(maxWidth-34.dp).coerceAtLeast(0.dp)
+        val trackWidth=(maxWidth-40.dp).coerceAtLeast(0.dp)
         val fraction=position.coerceIn(0f,1f)
-        // Track recording is independent of the thumb. Its colored boundary is actually refracted.
-        Box(Modifier.fillMaxWidth().height(32.dp).layerBackdrop(trackBackdrop),contentAlignment=Alignment.CenterStart){
-            Box(Modifier.padding(horizontal=17.dp).fillMaxWidth().height(7.dp).clip(CircleShape).background(theme.muted.copy(alpha=.30f)))
-            Box(Modifier.offset(x=17.dp).width(trackWidth*fraction).height(7.dp).clip(CircleShape).background(theme.accent))
+        Box(Modifier.fillMaxSize().layerBackdrop(trackBackdrop).background(theme.card),contentAlignment=Alignment.CenterStart){
+            Box(Modifier.padding(horizontal=20.dp).fillMaxWidth().height(6.dp).clip(CircleShape).background(theme.muted.copy(alpha=.30f)))
+            Box(Modifier.offset(x=20.dp).width(trackWidth*fraction).height(6.dp).clip(CircleShape).background(theme.accent))
         }
-        Box(Modifier.offset(x=trackWidth*fraction).size(34.dp,26.dp)
+        Box(Modifier.offset(x=trackWidth*fraction).size(40.dp,24.dp)
             .graphicsLayer {
-                scaleX=1f+.48f*progress+.24f*abs(velocity)
-                scaleY=1f+.28f*progress-.12f*abs(velocity)
-            }.glassSurface(trackBackdrop,theme.copy(depth=theme.depth*(1f+.5f*progress),blur=theme.blur*(1f-.55f*progress)))
-            .clip(CircleShape).background(Color.White.copy(alpha=if(theme.enabled).27f else .92f))
-            .liquidGlow(motion,progress,theme.dark,Offset(17f,13f)))
+                val stretch=abs(velocity)*progress
+                scaleX=(1f+.48f*progress)*(1f+.23f*stretch)
+                scaleY=(1f+.48f*progress)*(1f-.16f*stretch)
+            }.liquidThumb(trackBackdrop,theme,progress,true)
+            .clip(CircleShape).liquidGlow(motion,progress,theme.dark,Offset.Unspecified,.20f))
     }
 }
 
