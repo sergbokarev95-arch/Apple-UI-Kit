@@ -9,6 +9,7 @@ android {
 kotlin { jvmToolchain(17) }
 dependencies {
     api("io.github.kyant0:backdrop:1.0.1")
+    implementation("io.github.kyant0:capsule:2.1.1")
     api("androidx.compose.foundation:foundation:1.9.5")
     api("androidx.compose.animation:animation:1.9.5")
     api("androidx.compose.material3:material3:1.4.0")
