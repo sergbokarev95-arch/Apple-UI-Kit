@@ -1,4 +1,4 @@
-# Apple UI Kit — 0.1.1
+# Apple UI Kit — 0.1.2
 
 Независимый Android-каталог компонентов и переиспользуемый модуль оформления. Не связан с Apple Inc.
 
@@ -10,7 +10,7 @@
 ## Сборка
 
 JDK 17, Android SDK 36, Gradle 8.13. Выполнить gradle :app:assembleDebug :app:lintDebug.
-GitHub Actions автоматически собирает тестовый APK при push. Артефакт Apple-UI-Kit-0.1.1-debug содержит app-debug.apk. Debug-подпись предназначена только для тестирования.
+GitHub Actions автоматически собирает тестовый APK при push. Артефакт Apple-UI-Kit-0.1.2-debug содержит app-debug.apk. Debug-подпись предназначена только для тестирования.
 
 ## Проверка на HONOR
 
@@ -26,4 +26,6 @@ Backdrop — Kyant, Apache-2.0: https://github.com/Kyant0/AndroidLiquidGlass
 Документация: https://kyant.gitbook.io/backdrop
 GPL-код Glasskey не переносился. При распространении сохранять лицензии и уведомления зависимостей.
 
-Версия 0.1.1: устранена циклическая зависимость слоёв Backdrop. Проверка на устройстве обязательна.
+Версия 0.1.2: устранена циклическая зависимость слоёв Backdrop. Проверка на устройстве обязательна.
+
+Версия 0.1.2: интерактивный световой блик, упругая геометрия, оптические ползунки и переключатели, динамика дока. Подход вдохновлён Apache-2.0 Backdrop Catalog: InteractiveHighlight и DampedDragAnimation, реализован отдельно на Compose. Проверить на устройстве.
