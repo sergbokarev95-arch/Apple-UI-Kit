@@ -48,14 +48,17 @@ class MainActivity : ComponentActivity() {
     var menu by remember {mutableStateOf(false)}
     var count by rememberSaveable {mutableIntStateOf(0)}
     var saved by rememberSaveable {mutableStateOf("")}
+    // The background and the scroll content must never sample their own recording.
+    val backgroundBackdrop=rememberLayerBackdrop()
     val backdrop=rememberLayerBackdrop()
     val labels=listOf("Обзор","Кнопки","Эффекты","Настройки")
     MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=theme.accent,background=theme.background,surface=theme.card,onSurface=theme.text) else lightColorScheme(primary=theme.accent,background=theme.background,surface=theme.card,onSurface=theme.text)) {
         Box(Modifier.fillMaxSize().background(theme.background)) {
+            Box(Modifier.matchParentSize().layerBackdrop(backgroundBackdrop).background(theme.card))
             Column(Modifier.fillMaxSize().layerBackdrop(backdrop).background(theme.background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Spacer(Modifier.height(6.dp))
                 Text("Apple UI Kit",fontSize=34.sp,fontWeight=FontWeight.Bold,color=theme.text)
-                Text("Каталог компонентов · 0.1.0",color=theme.muted,fontSize=14.sp)
+                Text("Каталог компонентов · 0.1.1",color=theme.muted,fontSize=14.sp)
                 Box(Modifier.fillMaxWidth().height(126.dp).background(Brush.linearGradient(listOf(Color(0xFF5367EE),Color(0xFFBB65D9),Color(0xFFEB9657))),RoundedCornerShape(24.dp)).padding(18.dp)) {
                     Column {Text("Liquid Glass",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold);Text("Прокручивай фон под стеклом",color=Color.White,fontSize=13.sp)}
                     Box(Modifier.align(Alignment.BottomEnd).size(48.dp).background(Color.White.copy(alpha=.65f),RoundedCornerShape(15.dp)))
@@ -64,30 +67,30 @@ class MainActivity : ComponentActivity() {
                 fun visible(name:String,section:Int):Boolean = (tab==0 || tab==section) && (query.isBlank() || name.contains(query,ignoreCase=true))
                 if(visible("Кнопки анимация",1)) GlassCard(theme) {
                     Heading("Кнопки",theme); Text("Нажми и удерживай — пружинная реакция",color=theme.muted,fontSize=14.sp)
-                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) { GlassButton("‹",backdrop,theme){ count++ }; GlassButton("Готово",backdrop,theme,Modifier.weight(1f)){count++}; GlassButton("+",backdrop,theme){count++} }
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) { GlassButton("‹",backgroundBackdrop,theme){ count++ }; GlassButton("Готово",backgroundBackdrop,theme,Modifier.weight(1f)){count++}; GlassButton("+",backgroundBackdrop,theme){count++} }
                     Text("Нажатий: $count",color=theme.muted)
                 }
                 if(visible("Переключатели ползунки",1)) GlassCard(theme) {
                     Heading("Управление",theme)
-                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Переключатель",Modifier.weight(1f),color=theme.text);GlassSwitch(enabled,theme,backdrop){enabled=it}}
-                    Text("Ползунок · ${(level*100).toInt()}%",color=theme.text);GlassSlider(level,backdrop,theme){level=it}
-                    GlassSegments(listOf("День","Неделя","Месяц"),segment,theme,backdrop){segment=it}
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Переключатель",Modifier.weight(1f),color=theme.text);GlassSwitch(enabled,theme,backgroundBackdrop){enabled=it}}
+                    Text("Ползунок · ${(level*100).toInt()}%",color=theme.text);GlassSlider(level,backgroundBackdrop,theme){level=it}
+                    GlassSegments(listOf("День","Неделя","Месяц"),segment,theme,backgroundBackdrop){segment=it}
                 }
                 if(visible("Меню диалог плашки",1)) GlassCard(theme) {
                     Heading("Меню и окна",theme)
-                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {GlassButton("Диалог",backdrop,theme,Modifier.weight(1f)){dialog=true};GlassButton("Меню",backdrop,theme,Modifier.weight(1f)){menu=true}}
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {GlassButton("Диалог",backgroundBackdrop,theme,Modifier.weight(1f)){dialog=true};GlassButton("Меню",backgroundBackdrop,theme,Modifier.weight(1f)){menu=true}}
                     if(saved.isNotEmpty())Text(saved,color=theme.muted)
                 }
                 if(visible("Эффекты стекло преломление размытие",2)) GlassCard(theme) {
                     Heading("Настройка оптики",theme)
-                    Row(verticalAlignment=Alignment.CenterVertically){Text("Liquid Glass",Modifier.weight(1f),color=theme.text);GlassSwitch(glass,theme,backdrop){glass=it}}
-                    Text("Размытие: ${(blur*16).toInt()} dp",color=theme.text);GlassSlider(blur,backdrop,theme){blur=it}
-                    Text("Глубина линзы: ${(depth*40).toInt()} dp",color=theme.text);GlassSlider(depth,backdrop,theme){depth=it}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("Liquid Glass",Modifier.weight(1f),color=theme.text);GlassSwitch(glass,theme,backgroundBackdrop){glass=it}}
+                    Text("Размытие: ${(blur*16).toInt()} dp",color=theme.text);GlassSlider(blur,backgroundBackdrop,theme){blur=it}
+                    Text("Глубина линзы: ${(depth*40).toInt()} dp",color=theme.text);GlassSlider(depth,backgroundBackdrop,theme){depth=it}
                 }
                 if(visible("Настройки тема цвета",3)) GlassCard(theme) {
                     Heading("Оформление",theme)
-                    GlassSegments(listOf("Система","Светлая","Тёмная"),mode,theme,backdrop){mode=it}
-                    Row(verticalAlignment=Alignment.CenterVertically){Text("Красный акцент",Modifier.weight(1f),color=theme.text);GlassSwitch(red,theme,backdrop){red=it}}
+                    GlassSegments(listOf("Система","Светлая","Тёмная"),mode,theme,backgroundBackdrop){mode=it}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("Красный акцент",Modifier.weight(1f),color=theme.text);GlassSwitch(red,theme,backgroundBackdrop){red=it}}
                     Text("Без разрешений и доступа к сети",color=theme.muted,fontSize=14.sp)
                 }
                 repeat(4){i->GlassCard(theme){Heading("Образец контента ${i+1}",theme);Text("Прокручивай карточки за нижней навигацией, чтобы оценить прозрачность и преломление.",color=theme.muted,fontSize=14.sp)}}
