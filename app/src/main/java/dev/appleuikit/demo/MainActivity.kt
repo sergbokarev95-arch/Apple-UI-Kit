@@ -1,0 +1,111 @@
+package dev.appleuikit.demo
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import dev.appleuikit.glass.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { Catalog { dark -> enableEdgeToEdge(statusBarStyle=if(dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT),navigationBarStyle=if(dark) SystemBarStyle.dark(android.graphics.Color.TRANSPARENT) else SystemBarStyle.light(android.graphics.Color.TRANSPARENT,android.graphics.Color.TRANSPARENT)) } }
+    }
+}
+
+@Composable private fun Catalog(systemBars: (Boolean)->Unit) {
+    val systemDark=isSystemInDarkTheme()
+    var mode by rememberSaveable { mutableIntStateOf(0) }
+    val dark=when(mode){1->false;2->true;else->systemDark}
+    var glass by rememberSaveable{mutableStateOf(true)}
+    var red by rememberSaveable{mutableStateOf(false)}
+    var blur by rememberSaveable{mutableFloatStateOf(4f/16f)}
+    var depth by rememberSaveable{mutableFloatStateOf(22f/40f)}
+    val theme=GlassTheme(dark,if(red)Color(0xFFFF3B30) else Color(0xFF007AFF),glass,blur*16,depth*40)
+    SideEffect { systemBars(dark) }
+    var tab by rememberSaveable {mutableIntStateOf(0)}
+    var query by rememberSaveable {mutableStateOf("")}
+    var enabled by rememberSaveable {mutableStateOf(true)}
+    var segment by rememberSaveable {mutableIntStateOf(0)}
+    var level by rememberSaveable {mutableFloatStateOf(.63f)}
+    var dialog by remember {mutableStateOf(false)}
+    var menu by remember {mutableStateOf(false)}
+    var count by rememberSaveable {mutableIntStateOf(0)}
+    var saved by rememberSaveable {mutableStateOf("")}
+    val backdrop=rememberLayerBackdrop()
+    val labels=listOf("Обзор","Кнопки","Эффекты","Настройки")
+    MaterialTheme(colorScheme=if(dark)darkColorScheme(primary=theme.accent,background=theme.background,surface=theme.card,onSurface=theme.text) else lightColorScheme(primary=theme.accent,background=theme.background,surface=theme.card,onSurface=theme.text)) {
+        Box(Modifier.fillMaxSize().background(theme.background)) {
+            Column(Modifier.fillMaxSize().layerBackdrop(backdrop).background(theme.background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                Spacer(Modifier.height(6.dp))
+                Text("Apple UI Kit",fontSize=34.sp,fontWeight=FontWeight.Bold,color=theme.text)
+                Text("Каталог компонентов · 0.1.0",color=theme.muted,fontSize=14.sp)
+                Box(Modifier.fillMaxWidth().height(126.dp).background(Brush.linearGradient(listOf(Color(0xFF5367EE),Color(0xFFBB65D9),Color(0xFFEB9657))),RoundedCornerShape(24.dp)).padding(18.dp)) {
+                    Column {Text("Liquid Glass",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold);Text("Прокручивай фон под стеклом",color=Color.White,fontSize=13.sp)}
+                    Box(Modifier.align(Alignment.BottomEnd).size(48.dp).background(Color.White.copy(alpha=.65f),RoundedCornerShape(15.dp)))
+                }
+                Spacer(Modifier.height(48.dp))
+                fun visible(name:String,section:Int):Boolean = (tab==0 || tab==section) && (query.isBlank() || name.contains(query,ignoreCase=true))
+                if(visible("Кнопки анимация",1)) GlassCard(theme) {
+                    Heading("Кнопки",theme); Text("Нажми и удерживай — пружинная реакция",color=theme.muted,fontSize=14.sp)
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) { GlassButton("‹",backdrop,theme){ count++ }; GlassButton("Готово",backdrop,theme,Modifier.weight(1f)){count++}; GlassButton("+",backdrop,theme){count++} }
+                    Text("Нажатий: $count",color=theme.muted)
+                }
+                if(visible("Переключатели ползунки",1)) GlassCard(theme) {
+                    Heading("Управление",theme)
+                    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text("Переключатель",Modifier.weight(1f),color=theme.text);GlassSwitch(enabled,theme,backdrop){enabled=it}}
+                    Text("Ползунок · ${(level*100).toInt()}%",color=theme.text);GlassSlider(level,backdrop,theme){level=it}
+                    GlassSegments(listOf("День","Неделя","Месяц"),segment,theme,backdrop){segment=it}
+                }
+                if(visible("Меню диалог плашки",1)) GlassCard(theme) {
+                    Heading("Меню и окна",theme)
+                    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) {GlassButton("Диалог",backdrop,theme,Modifier.weight(1f)){dialog=true};GlassButton("Меню",backdrop,theme,Modifier.weight(1f)){menu=true}}
+                    if(saved.isNotEmpty())Text(saved,color=theme.muted)
+                }
+                if(visible("Эффекты стекло преломление размытие",2)) GlassCard(theme) {
+                    Heading("Настройка оптики",theme)
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("Liquid Glass",Modifier.weight(1f),color=theme.text);GlassSwitch(glass,theme,backdrop){glass=it}}
+                    Text("Размытие: ${(blur*16).toInt()} dp",color=theme.text);GlassSlider(blur,backdrop,theme){blur=it}
+                    Text("Глубина линзы: ${(depth*40).toInt()} dp",color=theme.text);GlassSlider(depth,backdrop,theme){depth=it}
+                }
+                if(visible("Настройки тема цвета",3)) GlassCard(theme) {
+                    Heading("Оформление",theme)
+                    GlassSegments(listOf("Система","Светлая","Тёмная"),mode,theme,backdrop){mode=it}
+                    Row(verticalAlignment=Alignment.CenterVertically){Text("Красный акцент",Modifier.weight(1f),color=theme.text);GlassSwitch(red,theme,backdrop){red=it}}
+                    Text("Без разрешений и доступа к сети",color=theme.muted,fontSize=14.sp)
+                }
+                repeat(4){i->GlassCard(theme){Heading("Образец контента ${i+1}",theme);Text("Прокручивай карточки за нижней навигацией, чтобы оценить прозрачность и преломление.",color=theme.muted,fontSize=14.sp)}}
+                Spacer(Modifier.height(112.dp))
+            }
+            GlassSearch(query,{query=it},backdrop,theme,Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top=224.dp,start=18.dp,end=18.dp))
+            GlassDock(labels,listOf({Icon(Icons.Default.Home,null)},{Icon(Icons.Default.Favorite,null)},{Icon(Icons.Default.Star,null)},{Icon(Icons.Default.Settings,null)}),tab,backdrop,theme,{tab=it;query=""},Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp))
+            if(dialog || menu) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.35f)).clickable{dialog=false;menu=false},contentAlignment=Alignment.Center) {
+                    Column(Modifier.padding(34.dp).fillMaxWidth().glassSurface(backdrop,theme,RoundedCornerShape(28.dp)).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                        Heading(if(dialog)"Подтверждение" else "Действия",theme)
+                        Text(if(dialog)"Проверка стеклянного диалога" else "Выбери действие",color=theme.text)
+                        GlassButton(if(dialog)"Подтвердить" else "Сохранить",backdrop,theme,Modifier.fillMaxWidth()){saved="Действие выполнено";dialog=false;menu=false}
+                        GlassButton("Отмена",backdrop,theme,Modifier.fillMaxWidth()){dialog=false;menu=false}
+                    }
+                }
+            }
+        }
+    }
+}
+@Composable private fun Heading(text:String,theme:GlassTheme){Text(text,color=theme.text,fontWeight=FontWeight.SemiBold,fontSize=20.sp)}
