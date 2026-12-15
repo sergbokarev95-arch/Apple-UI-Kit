@@ -103,7 +103,7 @@ private fun Modifier.observeLiquidTouch(motion: LiquidMotion): Modifier =
 @Composable private fun Modifier.liquidGlow(motion: LiquidMotion, progress: Float, dark: Boolean, center: Offset? = null, intensity: Float = 1f): Modifier {
     return drawWithContent {
         if (progress > .001f && size.minDimension > 0f) {
-            val p = (if(center == Offset.Unspecified) size.center else center ?: motion.point).let { Offset(it.x.coerceIn(0f,size.width),it.y.coerceIn(0f,size.height)) }
+            val p = (if(center == Offset.Unspecified) Offset(size.width * .5f, size.height * .5f) else center ?: motion.point).let { Offset(it.x.coerceIn(0f,size.width),it.y.coerceIn(0f,size.height)) }
             val a = progress.coerceIn(0f,1f)*intensity.coerceIn(0f,1f)
             val color = if (dark) Color.White else Color(0xFFF9FCFF)
             drawRect(Brush.radialGradient(listOf(color.copy(alpha=.65f*a),color.copy(alpha=.21f*a),Color.Transparent),
