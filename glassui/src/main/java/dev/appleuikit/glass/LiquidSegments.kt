@@ -11,7 +11,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -37,7 +39,8 @@ import kotlin.math.roundToInt
  * One retargetable position animation and one pressed-state animation.
  * A new gesture replaces their targets, so there is no delayed release job
  * or competing selection animation from the previous tap.
- * Labels are fixed foreground content: never scaled, copied or refracted.
+ * Labels never move with the capsule. A separate hidden recording of the
+ * stationary labels provides real refraction only inside the active lens.
  */
 @Composable
 internal fun LiquidSegments(
@@ -78,6 +81,16 @@ internal fun LiquidSegments(
         animationSpec=spring(dampingRatio=1f,stiffness=1000f,visibilityThreshold=.001f),
         label="Segment press"
     )
+
+    // Activation is derived from the current spring displacement as well as
+    // finger contact. Even a quick tap shows the lens while it travels, with
+    // no delayed release coroutine and no independently animated shadow.
+    fun liquidProgress(): Float = maxOf(
+        pressProgress.coerceIn(0f,1f),
+        (abs(logicalTarget-position)*1.1f).coerceIn(0f,1f)
+    )
+    fun stretch(progress: Float): Float =
+        (abs(logicalTarget-position)*.20f).coerceAtMost(.18f)*progress
 
     val trackBackdrop = rememberLayerBackdrop()
     val combinedBackdrop = rememberCombinedBackdrop(backdrop,trackBackdrop)
@@ -128,65 +141,97 @@ internal fun LiquidSegments(
             },
         contentAlignment=Alignment.CenterStart
     ) {
-        // Only the track is recorded. In particular neither the lens nor
-        // the foreground labels are present in this optical recording.
-        Box(Modifier.matchParentSize().then(if(optics)Modifier.layerBackdrop(trackBackdrop) else Modifier)
-            .background(trackColor,ContinuousCapsule))
+        // A self-contained hidden reading layer: same stationary track and
+        // text as the visible control, but never the resting or active capsule.
+        // alpha(0).layerBackdrop is the recording pattern used by the dock.
+        if(optics) {
+            Box(Modifier.matchParentSize().clearAndSetSemantics {}
+                .alpha(0f).layerBackdrop(trackBackdrop).background(trackColor,ContinuousCapsule)) {
+                SegmentLabels(labels,theme,Modifier.matchParentSize())
+            }
+        }
 
+        Box(Modifier.matchParentSize().background(trackColor,ContinuousCapsule))
         val slotWidth=maxWidth/count
         val moving=Modifier.graphicsLayer {
             val direction=if(isLtr)1f else -1f
             translationX=position.coerceIn(0f,(count-1).toFloat())*slotWidth.toPx()*direction
         }.width(slotWidth).height(44.dp).padding(3.dp)
 
-        val surface=if(optics) {
-            moving.drawBackdrop(
+        // The normal selection is below the labels. Both appearances use
+        // exactly the same position; the opaque fill fades as the lens forms.
+        val resting=if(optics) moving.graphicsLayer {
+            val progress=liquidProgress()
+            val stretch=stretch(progress)
+            alpha=1f-progress
+            scaleX=1f+.27f*progress+stretch
+            scaleY=1f+.27f*progress-stretch*.65f
+        } else moving
+
+        Box(resting.background(thumbColor,ContinuousCapsule).clearAndSetSemantics {})
+
+        // Never translate or scale the live labels. They remain the stable
+        // typography at rest and outside the moving lens.
+        SegmentLabels(labels,theme,Modifier.matchParentSize(),selected) { index ->
+            if(index!=selection)callback(index)
+        }
+
+        if(optics) {
+            // The liquid appearance draws above the live labels and samples
+            // the independent text recording. At rest it becomes invisible,
+            // so no scaled/duplicate text survives the selection animation.
+            val lens= moving.graphicsLayer {
+                alpha=liquidProgress()
+                compositingStrategy=CompositingStrategy.ModulateAlpha
+            }.drawBackdrop(
                 backdrop=combinedBackdrop,
                 shape={ContinuousCapsule},
                 effects={
-                    val progress=pressProgress.coerceIn(0f,1f)
-                    lens(9.dp.toPx()*progress,12.dp.toPx()*progress*(theme.depth/22f).coerceIn(0f,1.3f),
+                    val progress=liquidProgress()
+                    lens(10.dp.toPx()*progress,14.dp.toPx()*progress*(theme.depth/22f).coerceIn(0f,1.3f),
                         chromaticAberration=true)
                 },
-                highlight={ Highlight.Ambient.copy(alpha=pressProgress.coerceIn(0f,1f)) },
+                highlight={ Highlight.Default.copy(alpha=liquidProgress()) },
                 shadow={ Shadow(alpha=0f) },
                 innerShadow={
-                    val progress=pressProgress.coerceIn(0f,1f)
-                    InnerShadow(radius=4.dp*progress,alpha=.55f*progress)
+                    val progress=liquidProgress()
+                    InnerShadow(radius=5.dp*progress,alpha=.85f*progress)
                 },
                 layerBlock={
-                    val progress=pressProgress.coerceIn(0f,1f)
-                    val stretch=(abs(logicalTarget-position)*.12f).coerceAtMost(.12f)*progress
+                    val progress=liquidProgress()
+                    val stretch=stretch(progress)
                     scaleX=1f+.27f*progress+stretch
-                    scaleY=1f+.27f*progress-stretch*.45f
+                    scaleY=1f+.27f*progress-stretch*.65f
                 },
                 onDrawSurface={
-                    // Fully solid at rest, transparent while pressed. Keep a
-                    // light tint for readability of the fixed foreground labels.
-                    drawRect(thumbColor.copy(alpha=1f-.93f*pressProgress.coerceIn(0f,1f)))
+                    // Almost clear while moving, to expose real refraction.
+                    drawRect(thumbColor.copy(alpha=.07f*liquidProgress()))
                 }
             )
-        } else {
-            // Opaque fallback also tracks the latest selection without press
-            // scaling; compatible with older devices and disabled optics.
-            moving.background(thumbColor,ContinuousCapsule)
+            Box(lens.clearAndSetSemantics {})
         }
-        Box(surface.clearAndSetSemantics {})
+    }
+}
 
-        // One stationary foreground label per segment, above all optical layers.
-        // No duplicate labels, ripple, graphics scaling or typography animation.
-        Row(Modifier.matchParentSize()) {
-            labels.forEachIndexed { index,label ->
-                Box(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants=true) {
-                    role=Role.Tab
-                    this.selected=index==selected
-                    onClick {
-                        if(index!=selection)callback(index)
-                        true
-                    }
-                },contentAlignment=Alignment.Center) {
-                    Text(label,color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1)
-                }
+/** Static labels; the optional action is present only on the visible row. */
+@Composable
+private fun SegmentLabels(
+    labels: List<String>,
+    theme: GlassTheme,
+    modifier: Modifier=Modifier,
+    selected: Int=-1,
+    onSelect: ((Int)->Unit)?=null
+) {
+    Row(modifier) {
+        labels.forEachIndexed { index,label ->
+            val item=Modifier.weight(1f).fillMaxHeight()
+            val accessible=if(onSelect!=null) item.semantics(mergeDescendants=true) {
+                role=Role.Tab
+                this.selected=index==selected
+                onClick { onSelect(index); true }
+            } else item
+            Box(accessible,contentAlignment=Alignment.Center) {
+                Text(label,color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1)
             }
         }
     }
