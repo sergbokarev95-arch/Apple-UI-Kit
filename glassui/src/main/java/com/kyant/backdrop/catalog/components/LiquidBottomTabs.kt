@@ -1,7 +1,7 @@
 // Copyright 2025 Kyant
 // SPDX-License-Identifier: Apache-2.0
 // Source: https://github.com/Kyant0/AndroidLiquidGlass/blob/eed7fca895bd947ad2af53fc87279613b2e14abc/catalog/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
-// Apple UI Kit 0.1.4–0.1.6: Theme, optical parameters, stronger contrast tint and less elastic dock geometry. Original drag, springs, duplicate colored tab layer and highlight preserved.
+// Apple UI Kit 0.1.4–0.1.7: Theme, optical parameters, stronger contrast tint and less stretch during motion. Original resting/pressed lens size, drag, springs, duplicate colored tab layer and highlight preserved.
 
 package com.kyant.backdrop.catalog.components
 
@@ -114,7 +114,8 @@ fun LiquidBottomTabs(
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 73f / 56f,
+                // Press magnification is independent of velocity-based stretch below.
+                pressedScale = 78f / 56f,
                 onDragStarted = {},
                 onDragStopped = {
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
@@ -197,7 +198,7 @@ fun LiquidBottomTabs(
 
         CompositionLocalProvider(
             LocalLiquidBottomTabScale provides {
-                lerp(1f, 1.15f, dampedDragAnimation.pressProgress)
+                lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
             }
         ) {
             Row(
