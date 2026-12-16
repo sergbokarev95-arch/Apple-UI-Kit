@@ -27,6 +27,8 @@ import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
 import com.kyant.backdrop.catalog.components.*
 
 @Immutable data class GlassTheme(val dark: Boolean, val accent: Color = Color(0xFF007AFF), val enabled: Boolean = true, val blur: Float = 4f, val depth: Float = 22f) {
@@ -46,8 +48,72 @@ import com.kyant.backdrop.catalog.components.*
 }
 
 
-@Composable fun GlassCard(theme: GlassTheme, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(theme.card).padding(16.dp), verticalArrangement=Arrangement.spacedBy(12.dp), content=content)
+/**
+ * Reading surfaces stay nearly opaque, with a fine glass rim. Pass a backdrop that
+ * records only content behind this card, never a layer that contains the card itself.
+ * Without a backdrop (or with optics disabled), retain the same shape and contrast.
+ */
+@Composable fun Modifier.glassCardSurface(
+    theme: GlassTheme,
+    backdrop: LayerBackdrop? = null,
+    shape: Shape = RoundedCornerShape(24.dp)
+): Modifier {
+    val rim=if(theme.dark) Brush.linearGradient(listOf(
+        Color.White.copy(alpha=.30f),Color.White.copy(alpha=.05f),Color.White.copy(alpha=.20f)
+    )) else Brush.linearGradient(listOf(
+        Color.White.copy(alpha=.96f),Color(0xFFB9BAC4).copy(alpha=.20f),Color.White.copy(alpha=.88f)
+    ))
+    val framed=this.border(.8.dp,rim,shape)
+    return if(backdrop!=null && theme.useOptics()) {
+        val tint=theme.card.copy(alpha=if(theme.dark) .94f else .90f)
+        framed.drawBackdrop(
+            backdrop=backdrop,shape={shape},
+            effects={ blur(8.dp.toPx()); lens(7.dp.toPx(),6.dp.toPx()) },
+            highlight={ Highlight.Ambient.copy(alpha=if(theme.dark) .55f else .40f) },
+            shadow={ Shadow(radius=9.dp,color=Color.Black.copy(alpha=if(theme.dark) .16f else .10f)) },
+            onDrawSurface={ drawRect(tint) }
+        ).clip(shape)
+    } else {
+        this.shadow(6.dp,shape,clip=false).border(.8.dp,rim,shape).clip(shape).background(theme.card)
+    }
+}
+
+@Composable fun GlassCard(
+    theme: GlassTheme,
+    modifier: Modifier = Modifier,
+    backdrop: LayerBackdrop? = null,
+    contentPadding: PaddingValues = PaddingValues(16.dp),
+    spacing: Dp = 12.dp,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Column(modifier.fillMaxWidth().glassCardSurface(theme,backdrop).padding(contentPadding),
+        verticalArrangement=Arrangement.spacedBy(spacing),content=content)
+}
+
+/** A thin separator for grouped rows, inset from the leading edge. */
+@Composable fun GlassDivider(theme: GlassTheme, modifier: Modifier=Modifier) {
+    HorizontalDivider(modifier=modifier,thickness=.5.dp,
+        color=if(theme.dark) Color.White.copy(alpha=.13f) else Color(0xFFD4D4D9))
+}
+
+/** A single glass panel for related settings or menu rows; no divider after the last row. */
+@Composable fun GlassGroup(
+    theme: GlassTheme,
+    backdrop: LayerBackdrop? = null,
+    modifier: Modifier = Modifier,
+    header: (@Composable () -> Unit)? = null,
+    rows: List<@Composable () -> Unit>
+) {
+    GlassCard(theme,modifier,backdrop,contentPadding=PaddingValues(0.dp),spacing=0.dp) {
+        if(header!=null) {
+            Box(Modifier.fillMaxWidth().padding(start=16.dp,end=16.dp,top=16.dp,bottom=6.dp)){header()}
+        }
+        rows.forEachIndexed { index,row ->
+            if(index>0) GlassDivider(theme,Modifier.padding(start=16.dp))
+            Box(Modifier.fillMaxWidth().heightIn(min=48.dp).padding(horizontal=16.dp,vertical=8.dp),
+                contentAlignment=Alignment.CenterStart){row()}
+        }
+    }
 }
 
 @Composable fun GlassSearch(value: String, onChange:(String)->Unit, backdrop:LayerBackdrop, theme:GlassTheme, modifier:Modifier=Modifier) {

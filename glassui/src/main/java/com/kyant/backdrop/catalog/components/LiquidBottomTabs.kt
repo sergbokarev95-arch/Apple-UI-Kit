@@ -1,7 +1,7 @@
 // Copyright 2025 Kyant
 // SPDX-License-Identifier: Apache-2.0
 // Source: https://github.com/Kyant0/AndroidLiquidGlass/blob/eed7fca895bd947ad2af53fc87279613b2e14abc/catalog/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
-// Apple UI Kit 0.1.4–0.1.5: Theme, optical parameters and slightly stronger contrast tint; original drag, springs, duplicate colored tab layer and highlight unchanged.
+// Apple UI Kit 0.1.4–0.1.6: Theme, optical parameters, stronger contrast tint and less elastic dock geometry. Original drag, springs, duplicate colored tab layer and highlight preserved.
 
 package com.kyant.backdrop.catalog.components
 
@@ -97,7 +97,7 @@ fun LiquidBottomTabs(
             derivedStateOf {
                 val fraction = (offsetAnimation.value / constraints.maxWidth).fastCoerceIn(-1f, 1f)
                 with(density) {
-                    4f.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
+                    3.2f.dp.toPx() * fraction.sign * EaseOut.transform(abs(fraction))
                 }
             }
         }
@@ -114,7 +114,7 @@ fun LiquidBottomTabs(
                 valueRange = 0f..(tabsCount - 1).toFloat(),
                 visibilityThreshold = 0.001f,
                 initialScale = 1f,
-                pressedScale = 78f / 56f,
+                pressedScale = 73f / 56f,
                 onDragStarted = {},
                 onDragStopped = {
                     val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
@@ -181,7 +181,7 @@ fun LiquidBottomTabs(
                     },
                     layerBlock = {
                         val progress = dampedDragAnimation.pressProgress
-                        val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)
+                        val scale = lerp(1f, 1f + 12f.dp.toPx() / size.width, progress)
                         scaleX = scale
                         scaleY = scale
                     },
@@ -197,7 +197,7 @@ fun LiquidBottomTabs(
 
         CompositionLocalProvider(
             LocalLiquidBottomTabScale provides {
-                lerp(1f, 1.2f, dampedDragAnimation.pressProgress)
+                lerp(1f, 1.15f, dampedDragAnimation.pressProgress)
             }
         ) {
             Row(
@@ -276,8 +276,8 @@ fun LiquidBottomTabs(
                         scaleX = dampedDragAnimation.scaleX
                         scaleY = dampedDragAnimation.scaleY
                         val velocity = dampedDragAnimation.velocity / 10f
-                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
-                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                        scaleX /= 1f - (velocity * 0.60f).fastCoerceIn(-0.16f, 0.16f)
+                        scaleY *= 1f - (velocity * 0.20f).fastCoerceIn(-0.16f, 0.16f)
                     },
                     onDrawSurface = {
                         val progress = dampedDragAnimation.pressProgress
