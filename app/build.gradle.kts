@@ -2,7 +2,7 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android"); id(
 android {
     namespace = "dev.appleuikit.demo"
     compileSdk = 36
-    defaultConfig { applicationId = "dev.appleuikit.demo"; minSdk = 28; targetSdk = 36; versionCode = 9; versionName = "0.1.8" }
+    defaultConfig { applicationId = "dev.appleuikit.demo"; minSdk = 28; targetSdk = 36; versionCode = 10; versionName = "0.1.9" }
     buildFeatures { compose = true }
     compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
 }

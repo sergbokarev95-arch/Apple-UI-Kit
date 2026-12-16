@@ -126,24 +126,10 @@ import com.kyant.backdrop.catalog.components.*
         }})
 }
 
-// Compact controls use their own capsule, not a crop of the screen backdrop.
-@Suppress("UNUSED_PARAMETER")
+/** Segmented selection with a single draggable liquid lens. */
 @Composable fun GlassSegments(labels: List<String>, selected: Int, theme: GlassTheme, backdrop: LayerBackdrop, onSelect: (Int)->Unit) {
     require(labels.isNotEmpty() && selected in labels.indices)
-    val track = if(theme.dark) Color(0xFF343438) else Color(0xFFE6E6E9)
-    val thumb = if(theme.dark) Color(0xFF57575D) else Color.White
-    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(track)) {
-        val width=maxWidth/labels.size
-        val offset by animateDpAsState(width*selected, spring(.75f,440f), label="segment")
-        Box(Modifier.offset(x=offset).width(width).fillMaxHeight().padding(3.dp)
-            .shadow(2.dp,CircleShape,clip=false).background(thumb,CircleShape))
-        Row(Modifier.fillMaxSize()) { labels.forEachIndexed{ i,label ->
-            Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(role=Role.Tab){onSelect(i)}
-                .semantics{this.selected=i==selected},contentAlignment=Alignment.Center){
-                Text(label,color=theme.text,fontSize=14.sp,fontWeight=if(i==selected) FontWeight.Medium else FontWeight.Normal)
-            }
-        } }
-    }
+    LiquidSegments(labels,selected,theme,backdrop,theme.useOptics(),onSelect)
 }
 
 // Thin wrappers around the original Backdrop 1.0.1 catalog, not reimplemented animations.
