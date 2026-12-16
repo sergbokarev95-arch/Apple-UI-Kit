@@ -1,5 +1,7 @@
 package dev.appleuikit.glass
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -22,7 +24,6 @@ import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.catalog.utils.DampedDragAnimation
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
@@ -33,9 +34,10 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Compact control using the same DampedDragAnimation as the dock.
- * Only one moving capsule. Track and labels are recorded independently of
- * the lens; there is no ripple, independent selection overlay or drop shadow.
+ * One retargetable position animation and one pressed-state animation.
+ * A new gesture replaces their targets, so there is no delayed release job
+ * or competing selection animation from the previous tap.
+ * Labels are fixed foreground content: never scaled, copied or refracted.
  */
 @Composable
 internal fun LiquidSegments(
@@ -59,42 +61,30 @@ internal fun LiquidSegments(
 
     val selection by rememberUpdatedState(selected)
     val callback by rememberUpdatedState(onSelect)
-    val scope = rememberCoroutineScope()
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val animation = remember(scope,count) {
-        DampedDragAnimation(
-            animationScope=scope,
-            initialValue=selected.toFloat(),
-            valueRange=0f..(count-1).toFloat(),
-            visibilityThreshold=.001f,
-            initialScale=1f,
-            pressedScale=1.27f,
-            onDragStarted={},
-            onDragStopped={},
-            onDrag={_,_ ->}
-        )
-    }
+    var held by remember(count) { mutableStateOf(false) }
+    var gestureTarget by remember(count) { mutableFloatStateOf(selected.toFloat()) }
+    val logicalTarget=(if(held)gestureTarget else selected.toFloat()).coerceIn(0f,(count-1).toFloat())
 
-    fun choose(index: Int) {
-        val target=index.coerceIn(0,count-1)
-        animation.animateToValue(target.toFloat())
-        if(target!=selection) callback(target)
-    }
-
-    LaunchedEffect(selected,animation) {
-        if(animation.targetValue!=selected.toFloat()) {
-            animation.animateToValue(selected.toFloat())
-        }
-    }
+    // The animation targets are always derived from the latest gesture or the
+    // authoritative selected index. Critically damped springs do not overshoot.
+    val position by animateFloatAsState(
+        targetValue=logicalTarget,
+        animationSpec=spring(dampingRatio=1f,stiffness=1000f,visibilityThreshold=.001f),
+        label="Segment position"
+    )
+    val pressProgress by animateFloatAsState(
+        targetValue=if(held)1f else 0f,
+        animationSpec=spring(dampingRatio=1f,stiffness=1000f,visibilityThreshold=.001f),
+        label="Segment press"
+    )
 
     val trackBackdrop = rememberLayerBackdrop()
     val combinedBackdrop = rememberCombinedBackdrop(backdrop,trackBackdrop)
 
     BoxWithConstraints(
         Modifier.fillMaxWidth().height(44.dp).selectableGroup()
-            .pointerInput(animation,count,isLtr) {
-                // Commit only one selection per gesture. Let vertical motion go
-                // to the scrolling parent rather than changing the selection.
+            .pointerInput(count,isLtr) {
                 awaitEachGesture {
                     val down=awaitFirstDown(requireUnconsumed=false)
                     val slotWidth=(size.width.toFloat()/count).coerceAtLeast(1f)
@@ -102,64 +92,51 @@ internal fun LiquidSegments(
                     val hit=(logicalX/slotWidth).toInt().coerceIn(0,count-1)
                     val slop=viewConfiguration.touchSlop
                     var dragged=false
-                    var target=hit.toFloat()
-                    var committed=false
-                    animation.press()
-                    if(hit!=selection) animation.updateValue(target)
+
+                    gestureTarget=hit.toFloat()
+                    held=true
                     try {
                         while(true) {
                             val event=awaitPointerEvent()
                             val change=event.changes.firstOrNull{it.id==down.id} ?: break
                             if(change.isConsumed) break
+
                             val delta=change.position-down.position
-                            if(!change.pressed) {
-                                if(!dragged && abs(delta.y)>slop && abs(delta.y)>abs(delta.x)) break
-                                change.consume()
-                                choose(if(dragged) target.roundToInt() else hit)
-                                committed=true
-                                break
-                            }
                             if(!dragged) {
                                 if(abs(delta.y)>slop && abs(delta.y)>abs(delta.x)) break
                                 if(abs(delta.x)>slop && abs(delta.x)>=abs(delta.y)) dragged=true
                             }
                             if(dragged) {
-                                val logicalDx=if(isLtr) delta.x else -delta.x
-                                target=(hit+logicalDx/slotWidth).coerceIn(0f,(count-1).toFloat())
-                                animation.updateValue(target)
-                                change.consume()
+                                val logicalDx=if(isLtr)delta.x else -delta.x
+                                gestureTarget=(hit+logicalDx/slotWidth).coerceIn(0f,(count-1).toFloat())
                             }
+                            if(!change.pressed) {
+                                change.consume()
+                                val target=if(dragged)gestureTarget.roundToInt() else hit
+                                if(target!=selection)callback(target)
+                                break
+                            }
+                            if(dragged)change.consume()
                         }
                     } finally {
-                        if(!committed) animation.animateToValue(selection.toFloat())
+                        // Also runs when scrolling consumes the gesture, or the
+                        // component is recomposed/disposed. Never wait for motion
+                        // to finish before releasing the pressed appearance.
+                        held=false
                     }
                 }
             },
         contentAlignment=Alignment.CenterStart
     ) {
-        // This is the only layer the lens samples. It never contains the lens.
+        // Only the track is recorded. In particular neither the lens nor
+        // the foreground labels are present in this optical recording.
         Box(Modifier.matchParentSize().then(if(optics)Modifier.layerBackdrop(trackBackdrop) else Modifier)
-            .background(trackColor,ContinuousCapsule)) {
-            Row(Modifier.fillMaxSize()) {
-                labels.forEachIndexed { index,label ->
-                    Box(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants=true) {
-                        role=Role.Tab
-                        this.selected=index==selected
-                        onClick { choose(index); true }
-                    },contentAlignment=Alignment.Center) {
-                        Text(label,color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1)
-                    }
-                }
-            }
-        }
+            .background(trackColor,ContinuousCapsule))
 
         val slotWidth=maxWidth/count
-        val thumbIndex by remember(animation,count) {
-            derivedStateOf { animation.value.roundToInt().coerceIn(0,count-1) }
-        }
         val moving=Modifier.graphicsLayer {
             val direction=if(isLtr)1f else -1f
-            translationX=animation.value*slotWidth.toPx()*direction
+            translationX=position.coerceIn(0f,(count-1).toFloat())*slotWidth.toPx()*direction
         }.width(slotWidth).height(44.dp).padding(3.dp)
 
         val surface=if(optics) {
@@ -167,40 +144,50 @@ internal fun LiquidSegments(
                 backdrop=combinedBackdrop,
                 shape={ContinuousCapsule},
                 effects={
-                    val progress=animation.pressProgress
+                    val progress=pressProgress.coerceIn(0f,1f)
                     lens(9.dp.toPx()*progress,12.dp.toPx()*progress*(theme.depth/22f).coerceIn(0f,1.3f),
                         chromaticAberration=true)
                 },
-                highlight={
-                    Highlight.Ambient.copy(alpha=animation.pressProgress)
-                },
+                highlight={ Highlight.Ambient.copy(alpha=pressProgress.coerceIn(0f,1f)) },
                 shadow={ Shadow(alpha=0f) },
                 innerShadow={
-                    val progress=animation.pressProgress
+                    val progress=pressProgress.coerceIn(0f,1f)
                     InnerShadow(radius=4.dp*progress,alpha=.55f*progress)
                 },
                 layerBlock={
-                    val velocity=animation.velocity/10f
-                    scaleX=animation.scaleX/(1f-(velocity*.75f).coerceIn(-.20f,.20f))
-                    scaleY=animation.scaleY*(1f-(velocity*.25f).coerceIn(-.20f,.20f))
+                    val progress=pressProgress.coerceIn(0f,1f)
+                    val stretch=(abs(logicalTarget-position)*.12f).coerceAtMost(.12f)*progress
+                    scaleX=1f+.27f*progress+stretch
+                    scaleY=1f+.27f*progress-stretch*.45f
                 },
                 onDrawSurface={
-                    // Solid section at rest; fade into the real refracting layer.
-                    drawRect(thumbColor.copy(alpha=1f-animation.pressProgress))
+                    // Fully solid at rest, transparent while pressed. Keep a
+                    // light tint for readability of the fixed foreground labels.
+                    drawRect(thumbColor.copy(alpha=1f-.93f*pressProgress.coerceIn(0f,1f)))
                 }
             )
         } else {
-            moving.graphicsLayer {
-                scaleX=animation.scaleX
-                scaleY=animation.scaleY
-            }.background(thumbColor,ContinuousCapsule)
+            // Opaque fallback also tracks the latest selection without press
+            // scaling; compatible with older devices and disabled optics.
+            moving.background(thumbColor,ContinuousCapsule)
         }
+        Box(surface.clearAndSetSemantics {})
 
-        Box(surface.clearAndSetSemantics {},contentAlignment=Alignment.Center) {
-            // At rest this hides the captured label under the opaque capsule.
-            // During a gesture it fades away, leaving only the refracted labels.
-            Text(labels[thumbIndex],color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1,
-                modifier=Modifier.graphicsLayer { alpha=if(optics)1f-animation.pressProgress else 1f })
+        // One stationary foreground label per segment, above all optical layers.
+        // No duplicate labels, ripple, graphics scaling or typography animation.
+        Row(Modifier.matchParentSize()) {
+            labels.forEachIndexed { index,label ->
+                Box(Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants=true) {
+                    role=Role.Tab
+                    this.selected=index==selected
+                    onClick {
+                        if(index!=selection)callback(index)
+                        true
+                    }
+                },contentAlignment=Alignment.Center) {
+                    Text(label,color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1)
+                }
+            }
         }
     }
 }
