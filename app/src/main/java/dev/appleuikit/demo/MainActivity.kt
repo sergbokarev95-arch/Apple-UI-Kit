@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.fillMaxSize().layerBackdrop(backdrop).background(theme.background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Spacer(Modifier.height(6.dp))
                 Text("Apple UI Kit",fontSize=34.sp,fontWeight=FontWeight.Bold,color=theme.text)
-                Text("Каталог компонентов · 0.1.11",color=theme.muted,fontSize=14.sp)
+                Text("Каталог компонентов · 0.1.12",color=theme.muted,fontSize=14.sp)
                 Box(Modifier.fillMaxWidth().height(126.dp).background(Brush.linearGradient(listOf(Color(0xFF5367EE),Color(0xFFBB65D9),Color(0xFFEB9657))),RoundedCornerShape(24.dp)).padding(18.dp)) {
                     Column {Text("Liquid Glass",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold);Text("Прокручивай фон под стеклом",color=Color.White,fontSize=13.sp)}
                     Box(Modifier.align(Alignment.BottomEnd).size(48.dp).background(Color.White.copy(alpha=.65f),RoundedCornerShape(15.dp)))

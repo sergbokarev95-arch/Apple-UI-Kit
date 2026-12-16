@@ -1,3 +1,8 @@
+// Copyright 2025 Kyant
+// SPDX-License-Identifier: Apache-2.0
+// Adapted from LiquidBottomTabs in Backdrop Catalog 1.0.1:
+// https://github.com/Kyant0/AndroidLiquidGlass/blob/eed7fca895bd947ad2af53fc87279613b2e14abc/catalog/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
+// Compact segment geometry and neutral colors; the dock itself is unchanged.
 package dev.appleuikit.glass
 
 import androidx.compose.animation.core.animateFloatAsState
@@ -6,41 +11,55 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.util.fastCoerceIn
+import androidx.compose.ui.util.fastRoundToInt
 import com.kyant.backdrop.backdrops.LayerBackdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import com.kyant.backdrop.catalog.utils.DampedDragAnimation
+import com.kyant.backdrop.catalog.utils.InteractiveHighlight
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.capsule.ContinuousCapsule
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.drop
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * One retargetable position animation and one pressed-state animation.
- * A new gesture replaces their targets, so there is no delayed release job
- * or competing selection animation from the previous tap.
- * Labels never move with the capsule. A separate hidden recording of the
- * stationary labels provides real refraction only inside the active lens.
+ * Compact adaptation of the real dock: one recorded row, one moving lens,
+ * the same DampedDragAnimation and InteractiveHighlight gesture modifiers.
+ * The resting fill lives inside that recording, not in a second animated pill.
  */
 @Composable
 internal fun LiquidSegments(
@@ -52,187 +71,264 @@ internal fun LiquidSegments(
     onSelect: (Int) -> Unit
 ) {
     val count = labels.size
-    val trackColor = if(theme.dark) Color(0xFF343438) else Color(0xFFE6E6E9)
-    val thumbColor = if(theme.dark) Color(0xFF57575D) else Color.White
-    if(count==1) {
-        Box(Modifier.fillMaxWidth().height(44.dp).background(thumbColor,ContinuousCapsule),
-            contentAlignment=Alignment.Center) {
-            Text(labels[0],color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium)
+    val trackColor = if (theme.dark) Color(0xFF343438) else Color(0xFFE6E6E9)
+    val thumbColor = if (theme.dark) Color(0xFF57575D) else Color.White
+    if (count == 1) {
+        Box(Modifier.fillMaxWidth().height(44.dp).background(thumbColor, ContinuousCapsule),
+            contentAlignment = Alignment.Center) {
+            SegmentText(labels[0], theme)
         }
+        return
+    }
+    if (!optics) {
+        PlainSegments(labels, selected, theme, trackColor, thumbColor, onSelect)
         return
     }
 
     val selection by rememberUpdatedState(selected)
     val callback by rememberUpdatedState(onSelect)
-    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    var held by remember(count) { mutableStateOf(false) }
-    var gestureTarget by remember(count) { mutableFloatStateOf(selected.toFloat()) }
-    val logicalTarget=(if(held)gestureTarget else selected.toFloat()).coerceIn(0f,(count-1).toFloat())
-
-    // The animation targets are always derived from the latest gesture or the
-    // authoritative selected index. Critically damped springs do not overshoot.
-    val position by animateFloatAsState(
-        targetValue=logicalTarget,
-        animationSpec=spring(dampingRatio=1f,stiffness=1000f,visibilityThreshold=.001f),
-        label="Segment position"
-    )
-    val pressProgress by animateFloatAsState(
-        targetValue=if(held)1f else 0f,
-        animationSpec=spring(dampingRatio=1f,stiffness=1000f,visibilityThreshold=.001f),
-        label="Segment press"
-    )
-
-    // Activation is derived from the current spring displacement as well as
-    // finger contact. Even a quick tap shows the lens while it travels, with
-    // no delayed release coroutine and no independently animated shadow.
-    fun liquidProgress(): Float = maxOf(
-        pressProgress.coerceIn(0f,1f),
-        (abs(logicalTarget-position)*1.1f).coerceIn(0f,1f)
-    )
-    fun stretch(progress: Float): Float =
-        (abs(logicalTarget-position)*.20f).coerceAtMost(.18f)*progress
-
-    val trackBackdrop = rememberLayerBackdrop()
-    val combinedBackdrop = rememberCombinedBackdrop(backdrop,trackBackdrop)
+    val tabsBackdrop = rememberLayerBackdrop()
 
     BoxWithConstraints(
-        Modifier.fillMaxWidth().height(44.dp).selectableGroup()
-            .pointerInput(count,isLtr) {
-                awaitEachGesture {
-                    val down=awaitFirstDown(requireUnconsumed=false)
-                    val slotWidth=(size.width.toFloat()/count).coerceAtLeast(1f)
-                    val logicalX=if(isLtr) down.position.x else size.width-down.position.x
-                    val hit=(logicalX/slotWidth).toInt().coerceIn(0,count-1)
-                    val slop=viewConfiguration.touchSlop
-                    var dragged=false
-
-                    gestureTarget=hit.toFloat()
-                    held=true
-                    try {
-                        while(true) {
-                            val event=awaitPointerEvent()
-                            val change=event.changes.firstOrNull{it.id==down.id} ?: break
-                            if(change.isConsumed) break
-
-                            val delta=change.position-down.position
-                            if(!dragged) {
-                                if(abs(delta.y)>slop && abs(delta.y)>abs(delta.x)) break
-                                if(abs(delta.x)>slop && abs(delta.x)>=abs(delta.y)) dragged=true
-                            }
-                            if(dragged) {
-                                val logicalDx=if(isLtr)delta.x else -delta.x
-                                gestureTarget=(hit+logicalDx/slotWidth).coerceIn(0f,(count-1).toFloat())
-                            }
-                            if(!change.pressed) {
-                                change.consume()
-                                val target=if(dragged)gestureTarget.roundToInt() else hit
-                                if(target!=selection)callback(target)
-                                break
-                            }
-                            if(dragged)change.consume()
-                        }
-                    } finally {
-                        // Also runs when scrolling consumes the gesture, or the
-                        // component is recomposed/disposed. Never wait for motion
-                        // to finish before releasing the pressed appearance.
-                        held=false
-                    }
-                }
-            },
-        contentAlignment=Alignment.CenterStart
+        Modifier.fillMaxWidth().height(44.dp).selectableGroup(),
+        contentAlignment = Alignment.CenterStart
     ) {
-        // A self-contained hidden reading layer: same stationary track and
-        // text as the visible control, but never the resting or active capsule.
-        // alpha(0).layerBackdrop is the recording pattern used by the dock.
-        if(optics) {
-            Box(Modifier.matchParentSize().clearAndSetSemantics {}
-                .alpha(0f).layerBackdrop(trackBackdrop).background(trackColor,ContinuousCapsule)) {
-                SegmentLabels(labels,theme,Modifier.matchParentSize())
+        val density = LocalDensity.current
+        val tabWidth = with(density) {
+            ((constraints.maxWidth.toFloat() - 6.dp.toPx()) / count).coerceAtLeast(1f)
+        }
+        val insetPx = with(density) { 3.dp.toPx() }
+        val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+        val animationScope = rememberCoroutineScope()
+        var currentIndex by remember(count) { mutableIntStateOf(selected) }
+
+        // Original dock springs, velocity stretch, press/release and gesture inspector.
+        val motion = remember(animationScope, count, tabWidth, isLtr) {
+            DampedDragAnimation(
+                animationScope = animationScope,
+                initialValue = selection.toFloat(),
+                valueRange = 0f..(count - 1).toFloat(),
+                visibilityThreshold = 0.001f,
+                initialScale = 1f,
+                pressedScale = 78f / 56f,
+                onDragStarted = {},
+                onDragStopped = {
+                    val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, count - 1)
+                    // One snap for each release. If the index changed, the
+                    // same selection collector handles it as a normal tap.
+                    if (targetIndex == currentIndex) {
+                        animateToValue(targetIndex.toFloat())
+                    } else {
+                        currentIndex = targetIndex
+                    }
+                },
+                onDrag = { _, amount ->
+                    updateValue(
+                        (targetValue + amount.x / tabWidth * if (isLtr) 1f else -1f)
+                            .fastCoerceIn(0f, (count - 1).toFloat())
+                    )
+                }
+            )
+        }
+        // Same state handoff as LiquidBottomTabs, not a second spring/crossfade.
+        LaunchedEffect(motion) {
+            snapshotFlow { selection }.collectLatest { currentIndex = it }
+        }
+        LaunchedEffect(motion) {
+            snapshotFlow { currentIndex }.drop(1).collectLatest { index ->
+                motion.animateToValue(index.toFloat())
+                if (index != selection) callback(index)
             }
         }
 
-        Box(Modifier.matchParentSize().background(trackColor,ContinuousCapsule))
-        val slotWidth=maxWidth/count
-        val moving=Modifier.graphicsLayer {
-            val direction=if(isLtr)1f else -1f
-            translationX=position.coerceIn(0f,(count-1).toFloat())*slotWidth.toPx()*direction
-        }.width(slotWidth).height(44.dp).padding(3.dp)
-
-        // The normal selection is below the labels. Both appearances use
-        // exactly the same position; the opaque fill fades as the lens forms.
-        val resting=if(optics) moving.graphicsLayer {
-            val progress=liquidProgress()
-            val stretch=stretch(progress)
-            alpha=1f-progress
-            scaleX=1f+.27f*progress+stretch
-            scaleY=1f+.27f*progress-stretch*.65f
-        } else moving
-
-        Box(resting.background(thumbColor,ContinuousCapsule).clearAndSetSemantics {})
-
-        // Never translate or scale the live labels. They remain the stable
-        // typography at rest and outside the moving lens.
-        SegmentLabels(labels,theme,Modifier.matchParentSize(),selected) { index ->
-            if(index!=selection)callback(index)
-        }
-
-        if(optics) {
-            // The liquid appearance draws above the live labels and samples
-            // the independent text recording. At rest it becomes invisible,
-            // so no scaled/duplicate text survives the selection animation.
-            val lens= moving.graphicsLayer {
-                alpha=liquidProgress()
-                compositingStrategy=CompositingStrategy.ModulateAlpha
-            }.drawBackdrop(
-                backdrop=combinedBackdrop,
-                shape={ContinuousCapsule},
-                effects={
-                    val progress=liquidProgress()
-                    lens(10.dp.toPx()*progress,14.dp.toPx()*progress*(theme.depth/22f).coerceIn(0f,1.3f),
-                        chromaticAberration=true)
-                },
-                highlight={ Highlight.Default.copy(alpha=liquidProgress()) },
-                shadow={ Shadow(alpha=0f) },
-                innerShadow={
-                    val progress=liquidProgress()
-                    InnerShadow(radius=5.dp*progress,alpha=.85f*progress)
-                },
-                layerBlock={
-                    val progress=liquidProgress()
-                    val stretch=stretch(progress)
-                    scaleX=1f+.27f*progress+stretch
-                    scaleY=1f+.27f*progress-stretch*.65f
-                },
-                onDrawSurface={
-                    // Almost clear while moving, to expose real refraction.
-                    drawRect(thumbColor.copy(alpha=.07f*liquidProgress()))
+        val interactiveHighlight = remember(motion) {
+            InteractiveHighlight(
+                animationScope = animationScope,
+                position = { size, _ ->
+                    Offset(
+                        if (isLtr) (motion.value + 0.5f) * tabWidth + insetPx
+                        else size.width - (motion.value + 0.5f) * tabWidth - insetPx,
+                        size.height / 2f
+                    )
                 }
             )
-            Box(lens.clearAndSetSemantics {})
+        }
+
+        // Visible labels stay fixed; neither the text nor the whole track scales.
+        SegmentRow(labels, theme,
+            Modifier.fillMaxWidth().height(44.dp)
+                .clip(ContinuousCapsule).background(trackColor)
+                .then(interactiveHighlight.modifier).padding(3.dp),
+            selected = selected,
+            onSelect = { currentIndex = it }
+        )
+
+        // Dock-style isolated capture: same label positions, a single changing
+        // surface color. At rest the selected capsule samples the neutral fill,
+        // on press it samples the track and genuinely refracts its letters.
+        SegmentRow(labels, theme,
+            Modifier.fillMaxWidth().height(38.dp)
+                .clearAndSetSemantics {}
+                .alpha(0f)
+                .layerBackdrop(tabsBackdrop)
+                .drawBehind {
+                    val progress = motion.pressProgress
+                    drawRect(lerp(thumbColor, trackColor, progress).copy(alpha = 1f - 0.12f * progress))
+                }
+                .then(interactiveHighlight.modifier)
+                .padding(horizontal = 3.dp)
+        )
+
+        Box(
+            Modifier
+                .padding(horizontal = 3.dp)
+                .graphicsLayer {
+                    translationX = motion.value * tabWidth * if (isLtr) 1f else -1f
+                }
+                .then(interactiveHighlight.gestureModifier)
+                .then(motion.modifier)
+                .drawBackdrop(
+                    backdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop),
+                    shape = { ContinuousCapsule },
+                    effects = {
+                        val progress = motion.pressProgress
+                        lens(
+                            10.dp.toPx() * progress,
+                            14.dp.toPx() * progress * (theme.depth / 22f).coerceIn(0f, 1.3f),
+                            chromaticAberration = true
+                        )
+                    },
+                    highlight = { Highlight.Default.copy(alpha = motion.pressProgress) },
+                    // No trailing shadow for these compact controls.
+                    shadow = { Shadow(alpha = 0f) },
+                    innerShadow = {
+                        val progress = motion.pressProgress
+                        InnerShadow(radius = 5.dp * progress, alpha = progress)
+                    },
+                    layerBlock = {
+                        scaleX = motion.scaleX
+                        scaleY = motion.scaleY
+                        val velocity = motion.velocity / 10f
+                        scaleX /= 1f - (velocity * 0.75f).fastCoerceIn(-0.2f, 0.2f)
+                        scaleY *= 1f - (velocity * 0.25f).fastCoerceIn(-0.2f, 0.2f)
+                    },
+                    onDrawSurface = {
+                        drawRect(Color.Black.copy(alpha = 0.03f * motion.pressProgress))
+                    }
+                )
+                .height(38.dp)
+                .fillMaxWidth(1f / count)
+                .clearAndSetSemantics {}
+        )
+    }
+}
+
+@Composable
+private fun SegmentText(label: String, theme: GlassTheme) {
+    Text(label, color = theme.text, fontSize = 14.sp,
+        fontWeight = FontWeight.Medium, maxLines = 1)
+}
+
+@Composable
+private fun SegmentRow(
+    labels: List<String>,
+    theme: GlassTheme,
+    modifier: Modifier,
+    selected: Int = -1,
+    onSelect: ((Int) -> Unit)? = null,
+    semanticOnly: Boolean = false
+) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        labels.forEachIndexed { index, label ->
+            val item = Modifier.weight(1f).fillMaxHeight()
+            val action = if (onSelect == null) item else if (semanticOnly) item.semantics(mergeDescendants = true) {
+                role = Role.Tab
+                this.selected = selected == index
+                onClick { onSelect(index); true }
+            } else item
+                .clip(ContinuousCapsule)
+                .selectable(
+                    selected = selected == index,
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Tab,
+                    onClick = { onSelect(index) }
+                )
+            Box(action, contentAlignment = Alignment.Center) {
+                SegmentText(label, theme)
+            }
         }
     }
 }
 
-/** Static labels; the optional action is present only on the visible row. */
+/** Non-optical fallback: preserves ordinary taps and horizontal dragging. */
 @Composable
-private fun SegmentLabels(
+private fun PlainSegments(
     labels: List<String>,
+    selected: Int,
     theme: GlassTheme,
-    modifier: Modifier=Modifier,
-    selected: Int=-1,
-    onSelect: ((Int)->Unit)?=null
+    trackColor: Color,
+    thumbColor: Color,
+    onSelect: (Int) -> Unit
 ) {
-    Row(modifier) {
-        labels.forEachIndexed { index,label ->
-            val item=Modifier.weight(1f).fillMaxHeight()
-            val accessible=if(onSelect!=null) item.semantics(mergeDescendants=true) {
-                role=Role.Tab
-                this.selected=index==selected
-                onClick { onSelect(index); true }
-            } else item
-            Box(accessible,contentAlignment=Alignment.Center) {
-                Text(label,color=theme.text,fontSize=14.sp,fontWeight=FontWeight.Medium,maxLines=1)
-            }
-        }
+    val count = labels.size
+    val selection by rememberUpdatedState(selected)
+    val callback by rememberUpdatedState(onSelect)
+    val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    var held by remember(count) { mutableStateOf(false) }
+    var gestureTarget by remember(count) { mutableFloatStateOf(selected.toFloat()) }
+    val logicalTarget = if (held) gestureTarget else selected.toFloat()
+    val position by animateFloatAsState(
+        targetValue = logicalTarget,
+        animationSpec = spring(dampingRatio = 1f, stiffness = 1000f, visibilityThreshold = .001f),
+        label = "Plain segment position"
+    )
+    BoxWithConstraints(
+        Modifier.fillMaxWidth().height(44.dp).selectableGroup()
+            .pointerInput(count, isLtr) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slotWidth = (size.width.toFloat() / count).coerceAtLeast(1f)
+                    val logicalX = if (isLtr) down.position.x else size.width - down.position.x
+                    val hit = (logicalX / slotWidth).toInt().coerceIn(0, count - 1)
+                    val slop = viewConfiguration.touchSlop
+                    var dragged = false
+                    gestureTarget = hit.toFloat()
+                    held = true
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (change.isConsumed) break
+                            val delta = change.position - down.position
+                            if (!dragged) {
+                                if (abs(delta.y) > slop && abs(delta.y) > abs(delta.x)) break
+                                if (abs(delta.x) > slop && abs(delta.x) >= abs(delta.y)) dragged = true
+                            }
+                            if (dragged) {
+                                val logicalDx = if (isLtr) delta.x else -delta.x
+                                gestureTarget = (hit + logicalDx / slotWidth).coerceIn(0f, (count - 1).toFloat())
+                            }
+                            if (!change.pressed) {
+                                change.consume()
+                                val target = if (dragged) gestureTarget.roundToInt() else hit
+                                if (target != selection) callback(target)
+                                break
+                            }
+                            if (dragged) change.consume()
+                        }
+                    } finally {
+                        held = false
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(Modifier.matchParentSize().background(trackColor, ContinuousCapsule))
+        val slotWidth = (maxWidth - 6.dp) / count
+        Box(Modifier.padding(horizontal = 3.dp).graphicsLayer {
+            translationX = position * slotWidth.toPx() * if (isLtr) 1f else -1f
+        }.width(slotWidth).height(38.dp).background(thumbColor, ContinuousCapsule))
+        SegmentRow(labels, theme, Modifier.matchParentSize().padding(3.dp), selected, callback, semanticOnly = true)
     }
 }

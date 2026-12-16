@@ -18,3 +18,5 @@ Imported catalog files:
 Apple UI Kit 0.1.4 modifies only theme/optics parameters in LiquidButton, LiquidToggle, LiquidSlider and LiquidBottomTabs. Original spring and gesture implementations retained. LiquidBottomTab and the three utility files are unchanged except provenance headers.
 
 Runtime dependencies: Backdrop 1.0.1, Continuous Capsule 2.1.1 (Kyant). See their upstream license notices. No Glasskey source code imported.
+
+Apple UI Kit 0.1.12: dev/appleuikit/glass/LiquidSegments.kt is a compact adaptation of the above LiquidBottomTabs implementation. Original DampedDragAnimation and InteractiveHighlight are reused without modification.
