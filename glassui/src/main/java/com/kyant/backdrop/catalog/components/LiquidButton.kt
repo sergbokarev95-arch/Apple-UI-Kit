@@ -1,7 +1,7 @@
 // Copyright 2025 Kyant
 // SPDX-License-Identifier: Apache-2.0
 // Source: https://github.com/Kyant0/AndroidLiquidGlass/blob/eed7fca895bd947ad2af53fc87279613b2e14abc/catalog/src/main/java/com/kyant/backdrop/catalog/components/LiquidButton.kt
-// Apple UI Kit 0.1.4: Added configurable optical blur and lens depth; original gesture and layerBlock unchanged.
+// Apple UI Kit 0.1.4–0.1.5: Configurable optical blur, lens depth and tint opacity; original gesture and layerBlock unchanged.
 
 package com.kyant.backdrop.catalog.components
 
@@ -47,6 +47,7 @@ fun LiquidButton(
     surfaceColor: Color = Color.Unspecified,
     opticalBlur: Float = 2f,
     opticalDepth: Float = 24f,
+    tintOpacity: Float = 0.75f,
     content: @Composable RowScope.() -> Unit
 ) {
     val animationScope = rememberCoroutineScope()
@@ -98,7 +99,7 @@ fun LiquidButton(
                 onDrawSurface = {
                     if (tint.isSpecified) {
                         drawRect(tint, blendMode = BlendMode.Hue)
-                        drawRect(tint.copy(alpha = 0.75f))
+                        drawRect(tint.copy(alpha = tintOpacity))
                     }
                     if (surfaceColor.isSpecified) {
                         drawRect(surfaceColor)

@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
     var mode by rememberSaveable { mutableIntStateOf(0) }
     val dark=when(mode){1->false;2->true;else->systemDark}
     var glass by rememberSaveable{mutableStateOf(true)}
-    var red by rememberSaveable{mutableStateOf(false)}
+    var red by rememberSaveable{mutableStateOf(true)}
     var blur by rememberSaveable{mutableFloatStateOf(4f/16f)}
     var depth by rememberSaveable{mutableFloatStateOf(22f/40f)}
     val theme=GlassTheme(dark,if(red)Color(0xFFFF3B30) else Color(0xFF007AFF),glass,blur*16,depth*40)
@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
             Column(Modifier.fillMaxSize().layerBackdrop(backdrop).background(theme.background).statusBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal=18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 Spacer(Modifier.height(6.dp))
                 Text("Apple UI Kit",fontSize=34.sp,fontWeight=FontWeight.Bold,color=theme.text)
-                Text("Каталог компонентов · 0.1.4",color=theme.muted,fontSize=14.sp)
+                Text("Каталог компонентов · 0.1.5",color=theme.muted,fontSize=14.sp)
                 Box(Modifier.fillMaxWidth().height(126.dp).background(Brush.linearGradient(listOf(Color(0xFF5367EE),Color(0xFFBB65D9),Color(0xFFEB9657))),RoundedCornerShape(24.dp)).padding(18.dp)) {
                     Column {Text("Liquid Glass",color=Color.White,fontSize=25.sp,fontWeight=FontWeight.SemiBold);Text("Прокручивай фон под стеклом",color=Color.White,fontSize=13.sp)}
                     Box(Modifier.align(Alignment.BottomEnd).size(48.dp).background(Color.White.copy(alpha=.65f),RoundedCornerShape(15.dp)))
@@ -66,8 +66,10 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(48.dp))
                 fun visible(name:String,section:Int):Boolean = (tab==0 || tab==section) && (query.isBlank() || name.contains(query,ignoreCase=true))
                 if(visible("Кнопки анимация",1)) GlassCard(theme) {
-                    Heading("Кнопки",theme); Text("Оригинальная физика кнопок Backdrop Catalog",color=theme.muted,fontSize=14.sp)
+                    Heading("Кнопки",theme)
                     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) { GlassButton("‹",backgroundBackdrop,theme){ count++ }; GlassButton("Готово",backgroundBackdrop,theme,Modifier.weight(1f)){count++}; GlassButton("+",backgroundBackdrop,theme){count++} }
+                    GlassButton("Продолжить",backgroundBackdrop,theme,Modifier.fillMaxWidth(),GlassButtonStyle.Primary){count++}
+                    GlassButton("Отмена",backgroundBackdrop,theme,Modifier.fillMaxWidth(),GlassButtonStyle.Cancel){count++}
                     Text("Нажатий: $count",color=theme.muted)
                 }
                 if(visible("Переключатели ползунки",1)) GlassCard(theme) {
@@ -97,15 +99,14 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(112.dp))
             }
             GlassSearch(query,{query=it},backdrop,theme,Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top=224.dp,start=18.dp,end=18.dp))
-            GlassDock(labels,listOf({Icon(Icons.Default.Home,null)},{Icon(Icons.Default.Favorite,null)},{Icon(Icons.Default.Star,null)},{Icon(Icons.Default.Settings,null)}),tab,backdrop,theme,{tab=it;query=""},Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp))
+            GlassDock(labels,listOf({Icon(Icons.Default.Home,null,Modifier.size(28.dp))},{Icon(Icons.Default.Favorite,null,Modifier.size(28.dp))},{Icon(Icons.Default.Star,null,Modifier.size(28.dp))},{Icon(Icons.Default.Settings,null,Modifier.size(28.dp))}),tab,backdrop,theme,{tab=it;query=""},Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal=14.dp,vertical=8.dp))
             if(dialog || menu) {
-                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha=.35f)).clickable{dialog=false;menu=false},contentAlignment=Alignment.Center) {
-                    Column(Modifier.padding(34.dp).fillMaxWidth().glassSurface(backdrop,theme,RoundedCornerShape(28.dp)).padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
-                        Heading(if(dialog)"Подтверждение" else "Действия",theme)
-                        Text(if(dialog)"Проверка стеклянного диалога" else "Выбери действие",color=theme.text)
-                        GlassButton(if(dialog)"Подтвердить" else "Сохранить",backdrop,theme,Modifier.fillMaxWidth()){saved="Действие выполнено";dialog=false;menu=false}
-                        GlassButton("Отмена",backdrop,theme,Modifier.fillMaxWidth()){dialog=false;menu=false}
-                    }
+                GlassPopup(backdrop,theme,onDismiss={dialog=false;menu=false}) { popupBackdrop ->
+                    val popupTheme=theme.copy(blur=6f,depth=12f)
+                    Heading(if(dialog)"Подтверждение" else "Действия",theme)
+                    Text(if(dialog)"Проверка стеклянного диалога" else "Выбери действие",color=theme.text)
+                    GlassButton(if(dialog)"Подтвердить" else "Сохранить",popupBackdrop,popupTheme,Modifier.fillMaxWidth(),GlassButtonStyle.Primary){saved="Действие выполнено";dialog=false;menu=false}
+                    GlassButton("Отмена",popupBackdrop,popupTheme,Modifier.fillMaxWidth(),GlassButtonStyle.Cancel){dialog=false;menu=false}
                 }
             }
         }

@@ -3,6 +3,7 @@ package dev.appleuikit.glass
 import android.os.Build
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -12,11 +13,16 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.*
 import androidx.compose.ui.*
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
@@ -54,29 +60,104 @@ import com.kyant.backdrop.catalog.components.*
         }})
 }
 
+// Compact controls use their own capsule, not a crop of the screen backdrop.
+@Suppress("UNUSED_PARAMETER")
 @Composable fun GlassSegments(labels: List<String>, selected: Int, theme: GlassTheme, backdrop: LayerBackdrop, onSelect: (Int)->Unit) {
-    require(labels.isNotEmpty())
-    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(theme.muted.copy(alpha=.16f))) {
+    require(labels.isNotEmpty() && selected in labels.indices)
+    val track = if(theme.dark) Color(0xFF343438) else Color(0xFFE6E6E9)
+    val thumb = if(theme.dark) Color(0xFF57575D) else Color.White
+    BoxWithConstraints(Modifier.fillMaxWidth().height(44.dp).clip(CircleShape).background(track)) {
         val width=maxWidth/labels.size
         val offset by animateDpAsState(width*selected, spring(.75f,440f), label="segment")
-        Box(Modifier.offset(x=offset).width(width).fillMaxHeight().padding(3.dp).glassSurface(backdrop,theme))
-        Row(Modifier.fillMaxSize()) { labels.forEachIndexed{ i,label -> Box(Modifier.weight(1f).fillMaxHeight().clickable(role=Role.Tab){onSelect(i)}.semantics{this.selected=i==selected},contentAlignment=Alignment.Center){Text(label,color=theme.text,fontSize=14.sp)} } }
+        Box(Modifier.offset(x=offset).width(width).fillMaxHeight().padding(3.dp)
+            .shadow(2.dp,CircleShape,clip=false).background(thumb,CircleShape))
+        Row(Modifier.fillMaxSize()) { labels.forEachIndexed{ i,label ->
+            Box(Modifier.weight(1f).fillMaxHeight().clip(CircleShape).clickable(role=Role.Tab){onSelect(i)}
+                .semantics{this.selected=i==selected},contentAlignment=Alignment.Center){
+                Text(label,color=theme.text,fontSize=14.sp,fontWeight=if(i==selected) FontWeight.Medium else FontWeight.Normal)
+            }
+        } }
     }
 }
 
 // Thin wrappers around the original Backdrop 1.0.1 catalog, not reimplemented animations.
 private fun GlassTheme.useOptics() = enabled && Build.VERSION.SDK_INT >= 33
 
-@Composable fun GlassButton(text: String, backdrop: LayerBackdrop, theme: GlassTheme, modifier: Modifier = Modifier, onClick: () -> Unit) {
+enum class GlassButtonStyle { Neutral, Primary, Cancel }
+
+@Composable fun GlassButton(
+    text: String,
+    backdrop: LayerBackdrop,
+    theme: GlassTheme,
+    modifier: Modifier = Modifier,
+    style: GlassButtonStyle = GlassButtonStyle.Neutral,
+    onClick: () -> Unit
+) {
+    val primary=androidx.compose.ui.graphics.lerp(theme.accent,Color.Black,.20f)
+    val cancelText=if(theme.dark) Color(0xFFFF7770) else Color(0xFFC52D29)
+    val fill=when(style){
+        GlassButtonStyle.Neutral -> if(theme.dark) Color.White.copy(alpha=.09f) else Color.Black.copy(alpha=.045f)
+        GlassButtonStyle.Primary -> primary
+        GlassButtonStyle.Cancel -> if(theme.dark) Color.White.copy(alpha=.16f) else Color.Black.copy(alpha=.12f)
+    }
+    val foreground=when(style){
+        GlassButtonStyle.Neutral -> theme.text
+        GlassButtonStyle.Primary -> Color.White
+        GlassButtonStyle.Cancel -> cancelText
+    }
+    val weight=if(style==GlassButtonStyle.Neutral) FontWeight.Medium else FontWeight.SemiBold
     if(theme.useOptics()) {
-        LiquidButton(onClick=onClick,backdrop=backdrop,modifier=modifier,surfaceColor=theme.tint,
+        LiquidButton(onClick=onClick,backdrop=backdrop,modifier=modifier,
+            tint=if(style==GlassButtonStyle.Primary) primary else Color.Unspecified,
+            tintOpacity=.94f,
+            surfaceColor=if(style==GlassButtonStyle.Primary) Color.Unspecified else fill,
             opticalBlur=theme.blur*.5f,opticalDepth=theme.depth*24f/22f) {
-            Text(text,color=theme.text,fontSize=16.sp)
+            Text(text,color=foreground,fontSize=16.sp,fontWeight=weight)
         }
     } else {
-        Box(modifier.clip(CircleShape).background(theme.card).border(1.dp,theme.muted.copy(alpha=.18f),CircleShape)
+        Box(modifier.clip(CircleShape).background(theme.card).background(fill)
+            .border(1.dp,theme.muted.copy(alpha=.18f),CircleShape)
             .clickable(role=Role.Button,onClick=onClick).heightIn(min=48.dp).padding(horizontal=16.dp),contentAlignment=Alignment.Center) {
-            Text(text,color=theme.text,fontSize=16.sp)
+            Text(text,color=foreground,fontSize=16.sp,fontWeight=weight)
+        }
+    }
+}
+
+/**
+ * Fixed frosted material for menus and dialogs. Blur/depth sliders do not affect it.
+ * The master glass switch still enables the opaque accessibility/performance fallback.
+ */
+@Composable fun Modifier.frostedPopupSurface(backdrop: LayerBackdrop, theme: GlassTheme, shape: Shape = RoundedCornerShape(26.dp)): Modifier {
+    val tint=if(theme.dark) Color(0xFF16161A).copy(alpha=.64f) else Color.White.copy(alpha=.47f)
+    return if(theme.useOptics()) this.drawBackdrop(
+        backdrop=backdrop,shape={shape},
+        effects={ vibrancy(); blur(26.dp.toPx()); lens(12.dp.toPx(),10.dp.toPx()) },
+        onDrawSurface={ drawRect(tint) }
+    ) else this.shadow(8.dp,shape).background(theme.card,shape)
+}
+
+/**
+ * Place above, never inside, the content recorded by [backdrop]. The popup surface
+ * is recorded separately from its children so action buttons cannot sample themselves.
+ */
+@Composable fun GlassPopup(
+    backdrop: LayerBackdrop,
+    theme: GlassTheme,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.(LayerBackdrop) -> Unit
+) {
+    val popupBackdrop=rememberLayerBackdrop()
+    val fixedTheme=theme.copy(blur=6f,depth=12f)
+    Box(modifier.fillMaxSize(),contentAlignment=Alignment.Center) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha=.24f))
+            .clickable(interactionSource=null,indication=null,onClick=onDismiss))
+        Box(Modifier.padding(horizontal=32.dp).widthIn(max=420.dp).fillMaxWidth()
+            .pointerInput(Unit){ detectTapGestures { } }) {
+            Box(Modifier.matchParentSize().layerBackdrop(popupBackdrop).frostedPopupSurface(backdrop,fixedTheme))
+            Column(Modifier.fillMaxWidth().padding(20.dp),verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                content(popupBackdrop)
+            }
         }
     }
 }
@@ -116,8 +197,9 @@ private fun GlassTheme.useOptics() = enabled && Build.VERSION.SDK_INT >= 33
             opticalBlur=theme.blur*2f,opticalDepth=theme.depth*24f/22f) {
             labels.forEachIndexed { i,label ->
                 LiquidBottomTab(onClick={select(i)}) {
-                    CompositionLocalProvider(LocalContentColor provides if(i==selected)theme.accent else theme.text){icons[i]()}
-                    Text(label,fontSize=10.sp,color=if(i==selected)theme.accent else theme.text)
+                    // The moving lens tints the independent recording, not the resting row.
+                    CompositionLocalProvider(LocalContentColor provides theme.text){icons[i]()}
+                    Text(label,fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=theme.text,maxLines=1)
                 }
             }
         }
@@ -127,7 +209,7 @@ private fun GlassTheme.useOptics() = enabled && Build.VERSION.SDK_INT >= 33
                 Column(Modifier.weight(1f).fillMaxHeight().clickable(role=Role.Tab){onSelect(i)},
                     horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center) {
                     CompositionLocalProvider(LocalContentColor provides if(i==selected)theme.accent else theme.text){icons[i]()}
-                    Text(label,fontSize=10.sp,color=if(i==selected)theme.accent else theme.text)
+                    Text(label,fontSize=11.sp,fontWeight=FontWeight.SemiBold,color=if(i==selected)theme.accent else theme.text,maxLines=1)
                 }
             }
         }

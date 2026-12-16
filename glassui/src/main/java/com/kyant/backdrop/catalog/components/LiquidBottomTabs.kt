@@ -1,7 +1,7 @@
 // Copyright 2025 Kyant
 // SPDX-License-Identifier: Apache-2.0
 // Source: https://github.com/Kyant0/AndroidLiquidGlass/blob/eed7fca895bd947ad2af53fc87279613b2e14abc/catalog/src/main/java/com/kyant/backdrop/catalog/components/LiquidBottomTabs.kt
-// Apple UI Kit 0.1.4: Added app theme and optical parameters; original drag, springs, duplicate colored tab layer and highlight unchanged.
+// Apple UI Kit 0.1.4–0.1.5: Theme, optical parameters and slightly stronger contrast tint; original drag, springs, duplicate colored tab layer and highlight unchanged.
 
 package com.kyant.backdrop.catalog.components
 
@@ -78,8 +78,8 @@ fun LiquidBottomTabs(
     val isLightTheme = lightTheme
     val accentColor = accentOverride ?: (if (isLightTheme) Color(0xFF0088FF) else Color(0xFF0091FF))
     val containerColor =
-        if (isLightTheme) Color(0xFFFAFAFA).copy(0.4f)
-        else Color(0xFF121212).copy(0.4f)
+        if (isLightTheme) Color(0xFFFAFAFA).copy(0.50f)
+        else Color(0xFF121212).copy(0.50f)
 
     val tabsBackdrop = rememberLayerBackdrop()
 

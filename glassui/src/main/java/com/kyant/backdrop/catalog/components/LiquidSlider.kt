@@ -1,7 +1,7 @@
 // Copyright 2025 Kyant
 // SPDX-License-Identifier: Apache-2.0
 // Source: https://github.com/Kyant0/AndroidLiquidGlass/blob/eed7fca895bd947ad2af53fc87279613b2e14abc/catalog/src/main/java/com/kyant/backdrop/catalog/components/LiquidSlider.kt
-// Apple UI Kit 0.1.4: Added app theme and configurable optical settings; original drag, springs, shadows and deformation unchanged.
+// Apple UI Kit 0.1.4–0.1.5: App theme, configurable optics and a more visible resting thumb shadow; original drag, springs and deformation unchanged.
 
 package com.kyant.backdrop.catalog.components
 
@@ -190,8 +190,8 @@ fun LiquidSlider(
                     },
                     shadow = {
                         Shadow(
-                            radius = 4f.dp,
-                            color = Color.Black.copy(alpha = 0.05f)
+                            radius = 6f.dp,
+                            color = Color.Black.copy(alpha = lerp(if (isLightTheme) 0.19f else 0.28f, 0.08f, dampedDragAnimation.pressProgress))
                         )
                     },
                     innerShadow = {
